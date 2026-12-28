@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VEYA 30 for a-Shell. Pairing and account access via original siboot 2.6.0."""
+"""VEYA 30 for a-Shell. Download by default. Optional --install uses preconfigured siboot 2.6.0 headlessly."""
 import datetime as dt
 import hashlib
 import os
@@ -17,7 +17,7 @@ AI = 'application-identifier'
 TI = 'com.apple.developer.team-identifier'
 AG = 'com.apple.security.application-groups'
 APPLE = 'com.apple.developer.applesignin'
-DIST = 'https://raw.githubusercontent.com/karsakovmakar-commits/veya-install/main/'
+DIST = 'https://raw.githubusercontent.com/karsakovmakar-commits/veya-install/703c0ddaf83a802beddab7254dfdcc516d0442b5/'
 IPA_HASH = '9415e7ea57ba239ea15359aa4c9f1d0a98432543b43247015da3f20107becbe6'
 SIBOOT = 'https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/bin/siboot.zip'
 SB_HASH = '2ed2d678bb1aae7d77ce67958ab71ae2657d89adfbaee72e0defa3479f37c8d2'
@@ -51,6 +51,10 @@ def fetch(url, path, digest):
             'Не совпадает SHA-256 файла '+path.name+'. Проверь версию на GitHub.')
     with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as out:
         out.write(data)
+    if path.exists():
+        backup = path.with_name(path.name+'.previous-'+os.urandom(4).hex())
+        path.rename(backup)
+        step('Предыдущий файл сохранён как '+backup.name)
     os.replace(out.name,path)
     step('SHA-256 совпадает')
 
@@ -151,7 +155,7 @@ def profiles(ctx, cert, ids, known, group):
     return result
 
 
-def sign(source, out, ids, group, identity, pairs):
+def sign(source, out, ids, group, identity, pairs, separate=False):
     from siboot.sign import bundle
     require(sha(source)==IPA_HASH,'Изменён IPA')
     ipa = bundle.Ipa(str(source))
@@ -162,6 +166,8 @@ def sign(source, out, ids, group, identity, pairs):
         data,rights = pairs[b.id]
         plans[b.dir] = bundle.Signing(ids[b.id],data,rights)
         edits[b.dir] = {'VeyaGroup':group}
+        if b.id == APP and separate:
+            edits[b.dir]['CFBundleDisplayName'] = 'VEYA 30'
         expected[ids[b.id]] = (data,rights)
     plan = bundle.Plan(identity,plans,edits)
     packing = bundle.sign(ipa,plan,str(out),lambda n,t:step(f'Подпись {n} из {t}'))
@@ -202,10 +208,23 @@ def job(app):
     require(ctx.udid,'Не удалось определить iPhone')
     portal = ctx.portal
     known = {item.identifier:item for item in portal.app_ids(team.id)}
+    before = services.installed_apps(device)
+    copies = [a for a in before if a.get('CFBundleIdentifier') in (APP,APP+'.'+team.id)
+              or str(a.get('CFBundleDisplayName','')).lower() in ('veya','veya 30')]
+    for item in copies:
+        step('На iPhone до установки · '+str(item.get('CFBundleDisplayName') or 'VEYA')+
+             ' №'+str(item.get('CFBundleVersion','?'))+' · '+str(item.get('CFBundleIdentifier','?')))
     installed = {item['CFBundleIdentifier']:item.get('Entitlements') or {}
-                 for item in services.installed_apps(device)
+                 for item in before
                  if item.get('CFBundleIdentifier') in (APP,APP+'.'+team.id)}
     ids = target_ids(team.id,known,installed)
+    separate = any(a.get('CFBundleIdentifier')!=ids[APP] for a in copies)
+    if separate:
+        step('Ищи новую иконку «VEYA 30». Предыдущая копия останется отдельно.')
+    for item in copies:
+        version = str(item.get('CFBundleVersion',''))
+        if item.get('CFBundleIdentifier')==ids[APP] and version.isdigit():
+            require(int(version)<=30,'Уже установлена более новая версия. Откат отменён.')
     group = 'group.veya01.'+team.id
     step('Общая группа '+group)
     step('Проверяю устройство и сертификат. Существующие сертификаты не отзываются.')
@@ -217,41 +236,53 @@ def job(app):
     with tempfile.NamedTemporaryFile(suffix='.ipa',delete=False) as f:
         out = Path(f.name)
     try:
-        sign(SOURCE,out,ids,group,identity,pairs)
+        sign(SOURCE,out,ids,group,identity,pairs,separate)
         step('Передаю на этот iPhone')
         services.install(app.device_for_tool(),str(out),lambda s,n:step(f'{s} · {n}%'))
     finally:
         out.unlink(missing_ok=True)
-    return 'VEYA установлена. Открой приложение, добавь музыку и выбери строки для виджета.'
+    step('iOS завершила установку. Сверяю номер сборки.')
+    for item in services.installed_apps(app.device_for_tool()):
+        if item.get('CFBundleIdentifier') == ids[APP]:
+            require(str(item.get('CFBundleVersion'))=='30',
+                    'iOS не подтвердила сборку 30. Установленная версия '+str(item.get('CFBundleVersion','?')))
+            return 'Подтверждена сборка №30 · '+ids[APP]+' · Открой «'+str(item.get('CFBundleDisplayName') or ('VEYA 30' if separate else 'VEYA'))+'»'
+    raise ValueError('iOS завершила установку, но номер сборки проверить не удалось.')
 
 
-def run():
-    print('VEYA 30 · a-Shell · персональная подпись')
+def run(args=None):
+    if args is None:
+        args = sys.argv[1:]
+    require(args in ([],['--download'],['--install']), 'Доступны --download и --install')
     ROOT.mkdir(exist_ok=True,parents=True)
     fetch(DIST+SOURCE.name,SOURCE,IPA_HASH)
+    with zipfile.ZipFile(SOURCE) as ipa:
+        for folder,bid in [('Payload/CutPlayer.app/',APP),
+                           ('Payload/CutPlayer.app/PlugIns/VeyaWidgets.appex/',WIDGET)]:
+            info=plistlib.loads(ipa.read(folder+'Info.plist'))
+            require(info.get('CFBundleIdentifier')==bid and str(info.get('CFBundleVersion'))=='30',
+                    'Не совпадает сборка приложения или виджета.')
+    print('Скачано · VEYA №30 с виджетом')
+    print('Файлы → На iPhone → a-Shell → VEYA-Install → VEYA-30.ipa')
+    if args!=['--install']:
+        print('IPA сохранён. Установка не запускалась.')
+        return 0
+    print('Режим установки в терминале. Нужны настроенная пара с iPhone, режим разработчика и сохранённый вход.')
+    print('Используется выбранный в siboot Apple ID. Для него нужны сертификат, до двух App ID и группа VEYA.')
+    print('Сохрани резервную копию перед обновлением. Пароль и коды в терминал не вводи.')
+    if input('Подписать и установить VEYA №30? 1 — да, Enter — выход → ').strip()!='1':
+        return 0
     library()
     from siboot import main
     from siboot.pairing import flow
     from siboot.apple import accounts
-    active = main.Running.load()
-    require(not active or not active.answers(),'Закрой siboot через Settings → Quit siboot и запусти команду заново.')
-    print('Вход и сопряжение выполняются в стороннем siboot. Не пиши пароль или код в терминал.')
-    print('Понадобятся Wi-Fi, режим разработчика и Loopback или совместимое сопряжение.')
-    print('Будет использован выбранный в siboot Apple ID. Для него нужны сертификат, до двух App ID и группа VEYA.')
-    print('Перед обновлением сохрани резервную копию. Существующая VEYA с такой же подписью обновится.')
-    choice = input('1 — установить, 2 — сначала открыть настройки siboot, Enter — выход → ').strip()
-    if choice not in ('1','2'):
-        return 0
-    if choice=='2' or flow.load_record() is None or accounts.in_use() is None:
-        print('В siboot открой Tools → Pairing и выполни сопряжение. В Settings выбери свой Apple ID, открой Developer portal для проверки входа. Затем Settings → Quit siboot.')
-        if input('Открыть siboot и продолжить установку после выхода? 1 — да → ').strip()!='1':
-            return 0
-        require(main.main([])==0,'После настройки снова выполни команду VEYA.')
-        require(flow.load_record() is not None and accounts.in_use() is not None,
-                'Не завершены сопряжение или вход в siboot. Повтори команду и выбери 2.')
-    status = main.run_here('apps','VEYA',job,'Установка остановлена')
+    active=main.Running.load()
+    require(not active or not active.answers(),'Другой сеанс siboot активен. Закрой его перед установкой.')
+    require(flow.load_record() is not None, 'Не настроено сопряжение с iPhone. IPA сохранён.')
+    require(accounts.in_use() is not None, 'Нет сохранённого входа для подписи. IPA сохранён.')
+    status=main.run_here('apps','VEYA',job,'Установка остановлена')
     if status:
-        print('При запросе входа открой настройки через вариант 2. При ошибке подключения проверь Loopback. Приложения не удаляй.')
+        print('Файл остался в VEYA-Install. Проверь сопряжение, Loopback и срок действия входа.')
     return status
 
 
