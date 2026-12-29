@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""VEYA 33 for a-Shell. Download by default. Optional --install uses preconfigured siboot 2.6.0 headlessly."""
+"""VEYA 34 for a-Shell. Download by default. Optional --install uses preconfigured siboot 2.6.0 headlessly."""
 import datetime as dt
 import hashlib
 import os
@@ -18,12 +18,12 @@ TI = 'com.apple.developer.team-identifier'
 AG = 'com.apple.security.application-groups'
 APPLE = 'com.apple.developer.applesignin'
 DIST = 'https://raw.githubusercontent.com/karsakovmakar-commits/veya-install/main/'
-IPA_HASH = 'f5aa6c8827f9064635377c35c060c4bfe10f34e56f44c4311702af230fd96ff0'
+IPA_HASH = 'bc327c593fcdd08e51c85847321d315a698ca01a2333764a0f82ffadf17b22c5'
 SIBOOT = 'https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/bin/siboot.zip'
 SB_HASH = '2ed2d678bb1aae7d77ce67958ab71ae2657d89adfbaee72e0defa3479f37c8d2'
 DOC = Path.home() / 'Documents'
 ROOT = DOC / 'VEYA-Install'
-SOURCE = ROOT / 'VEYA-33.ipa'
+SOURCE = ROOT / 'VEYA-34.ipa'
 
 
 def require(ok, message):
@@ -178,7 +178,7 @@ def sign(source, out, ids, group, identity, pairs, separate=False):
         plans[b.dir] = bundle.Signing(ids[b.id],data,rights)
         edits[b.dir] = {'VeyaGroup':group}
         if b.id == APP and separate:
-            edits[b.dir]['CFBundleDisplayName'] = 'VEYA 33'
+            edits[b.dir]['CFBundleDisplayName'] = 'VEYA 34'
         expected[ids[b.id]] = (data,rights)
     plan = bundle.Plan(identity,plans,edits)
     packing = bundle.sign(ipa,plan,str(out),lambda n,t:step(f'Подпись {n} из {t}'))
@@ -231,11 +231,11 @@ def job(app):
     ids = target_ids(team.id,known,installed)
     separate = any(a.get('CFBundleIdentifier')!=ids[APP] for a in copies)
     if separate:
-        step('Ищи новую иконку «VEYA 33». Предыдущая копия останется отдельно.')
+        step('Ищи новую иконку «VEYA 34». Предыдущая копия останется отдельно.')
     for item in copies:
         version = str(item.get('CFBundleVersion',''))
         if item.get('CFBundleIdentifier')==ids[APP] and version.isdigit():
-            require(int(version)<=33,'Уже установлена более новая версия. Откат отменён.')
+            require(int(version)<=34,'Уже установлена более новая версия. Откат отменён.')
     group = 'group.veya01.'+team.id
     step('Общая группа '+group)
     step('Проверяю устройство и сертификат. Существующие сертификаты не отзываются.')
@@ -255,9 +255,9 @@ def job(app):
     step('iOS завершила установку. Сверяю номер сборки.')
     for item in services.installed_apps(app.device_for_tool()):
         if item.get('CFBundleIdentifier') == ids[APP]:
-            require(str(item.get('CFBundleVersion'))=='33',
-                    'iOS не подтвердила сборку 33. Установленная версия '+str(item.get('CFBundleVersion','?')))
-            return 'Подтверждена сборка №33 · '+ids[APP]+' · Открой «'+str(item.get('CFBundleDisplayName') or ('VEYA 33' if separate else 'VEYA'))+'»'
+            require(str(item.get('CFBundleVersion'))=='34',
+                    'iOS не подтвердила сборку 34. Установленная версия '+str(item.get('CFBundleVersion','?')))
+            return 'Подтверждена сборка №34 · '+ids[APP]+' · Открой «'+str(item.get('CFBundleDisplayName') or ('VEYA 34' if separate else 'VEYA'))+'»'
     raise ValueError('iOS завершила установку, но номер сборки проверить не удалось.')
 
 
@@ -271,17 +271,17 @@ def run(args=None):
         for folder,bid in [('Payload/CutPlayer.app/',APP),
                            ('Payload/CutPlayer.app/PlugIns/VeyaWidgets.appex/',WIDGET)]:
             info=plistlib.loads(ipa.read(folder+'Info.plist'))
-            require(info.get('CFBundleIdentifier')==bid and str(info.get('CFBundleVersion'))=='33',
+            require(info.get('CFBundleIdentifier')==bid and str(info.get('CFBundleVersion'))=='34',
                     'Не совпадает сборка приложения или виджета.')
-    print('Скачано · VEYA №33 с виджетом')
-    print('Файлы → На iPhone → a-Shell → VEYA-Install → VEYA-33.ipa')
+    print('Скачано · VEYA №34 с виджетом')
+    print('Файлы → На iPhone → a-Shell → VEYA-Install → VEYA-34.ipa')
     if args!=['--install']:
         print('IPA сохранён. Установка не запускалась.')
         return 0
     print('Режим установки в терминале. Нужны настроенная пара с iPhone, режим разработчика и сохранённый вход.')
     print('Используется выбранный в siboot Apple ID. Для него нужны сертификат, до двух App ID и группа VEYA.')
     print('Сохрани резервную копию перед обновлением. Пароль и коды в терминал не вводи.')
-    if input('Подписать и установить VEYA №33? 1 — да, Enter — выход → ').strip()!='1':
+    if input('Подписать и установить VEYA №34? 1 — да, Enter — выход → ').strip()!='1':
         return 0
     library()
     from siboot import main
